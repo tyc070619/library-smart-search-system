@@ -117,7 +117,7 @@
     border-radius: 9px; padding: 7px 10px 7px 9px; color: var(--ink);
     transition: all .14s ease; max-width: 100%;
   }
-  .chip code { font-family: "JetBrains Mono", Consolas, "Courier New", monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip code { font-family: "JetBrains Mono", Consolas, "Courier New", monospace; font-size: 12px; white-space: normal; word-break: break-word; text-align: left; line-height: 1.4; }
   .chip small { font-size: 10.5px; color: var(--k); font-weight: 700; flex: none; }
   .chip:hover { border-color: color-mix(in srgb, var(--k) 46%, #fff); background: color-mix(in srgb, var(--k) 5%, #fff); transform: translateY(-1px); }
   .chip.selected { background: color-mix(in srgb, var(--k) 11%, #fff); border-color: var(--k); box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 14%, transparent); }
@@ -515,15 +515,17 @@
     renderTree();
   }
   function select(id) {
-    state.selected = id;
-    // 若选中的是成员，自动展开所属类
     var node = INDEX[id];
-    DATA.children.forEach(function (cls) {
-      if (cls.id === id) state.open[cls.id] = state.open[cls.id] !== false ? true : state.open[cls.id];
-      if (cls.children && cls.children.some(function (c) { return c.id === id; })) {
-        state.open[cls.id] = true;
-      }
-    });
+    if (!node) return;
+    state.selected = id;
+    // 若选中的是成员，自动展开所属类，保证高亮可见
+    if (!node.children) {
+      DATA.children.forEach(function (cls) {
+        if (cls.children && cls.children.some(function (c) { return c.id === id; })) {
+          state.open[cls.id] = true;
+        }
+      });
+    }
     renderTree();
     renderDetail(node);
     if (window.matchMedia("(max-width: 980px)").matches) {
@@ -559,8 +561,8 @@
     h2.appendChild(el("code", null, node.name));
     detailEl.appendChild(h2);
 
-    if (node.tag && node.tag !== node.name) detailEl.appendChild(el("code", "sig", node.tag));
     if (node.sig) detailEl.appendChild(el("code", "sig", node.sig));
+    else if (node.tag && node.tag !== node.name) detailEl.appendChild(el("code", "sig", node.tag));
 
     if (node.desc) detailEl.appendChild(el("p", "desc", node.desc));
 
