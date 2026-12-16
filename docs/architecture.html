@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>图书馆智能检索系统 · 架构总览</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --panel: #ffffff;
+    --ink: #1b2233;
+    --muted: #667085;
+    --line: #e4e8f0;
+    --accent: #4f46e5;
+    --soft: #eef0ff;
+    --code-bg: #f6f7fb;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(1100px 460px at 8% -12%, #e3e8ff 0%, rgba(227,232,255,0) 62%),
+      radial-gradient(900px 420px at 96% -6%, #e2f6f1 0%, rgba(226,246,241,0) 60%),
+      var(--bg);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+  .hero { max-width: 1240px; margin: 0 auto; padding: 34px 24px 10px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; letter-spacing: .04em;
+    color: var(--accent); background: var(--soft);
+    border: 1px solid #d9dcff; border-radius: 999px; padding: 5px 12px;
+  }
+  .hero h1 { margin: 14px 0 8px; font-size: 30px; line-height: 1.25; letter-spacing: -.01em; }
+  .hero p.sub { margin: 0; color: var(--muted); font-size: 14.5px; line-height: 1.7; max-width: 760px; }
+  .tri { display: inline-block; color: var(--accent); font-size: 12px; transform: translateY(-1px); }
+  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .stat {
+    background: rgba(255,255,255,.8); border: 1px solid var(--line); border-radius: 12px;
+    padding: 9px 14px; display: flex; align-items: baseline; gap: 8px; backdrop-filter: blur(6px);
+  }
+  .stat b { font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12.5px; color: var(--muted); }
+
+  .layout {
+    max-width: 1240px; margin: 14px auto 0; padding: 0 24px 56px;
+    display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; align-items: start;
+  }
+  .tree-panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 18px;
+    padding: 16px 18px 22px; box-shadow: 0 12px 34px -22px rgba(27,34,51,.28);
+  }
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
+  .toolbar .title { font-size: 13px; font-weight: 700; letter-spacing: .04em; color: var(--muted); }
+  .toolbar .actions { display: flex; gap: 8px; }
+  .btn {
+    font: inherit; font-size: 12.5px; color: var(--muted); background: #fff;
+    border: 1px solid var(--line); border-radius: 9px; padding: 6px 11px; cursor: pointer;
+    transition: all .15s ease;
+  }
+  .btn:hover { color: var(--accent); border-color: #c7c9ff; background: var(--soft); }
+  .tree-scroll { overflow-x: auto; padding: 8px 2px 4px; }
+
+  /* ---------- 节点 ---------- */
+  .root-wrap { display: flex; flex-direction: column; align-items: center; min-width: 720px; }
+  .card {
+    position: relative; display: flex; align-items: stretch; gap: 0;
+    background: #fff; border: 1.5px solid var(--line); border-radius: 14px;
+    transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease;
+    text-align: left;
+  }
+  .card:hover { border-color: color-mix(in srgb, var(--k) 45%, #fff); box-shadow: 0 10px 24px -16px color-mix(in srgb, var(--k) 60%, transparent); }
+  .card.selected { border-color: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 16%, transparent); }
+  .card .caret {
+    flex: none; width: 38px; border: 0; background: transparent; cursor: pointer; padding: 0;
+    display: flex; align-items: center; justify-content: center; color: var(--muted);
+    border-right: 1px dashed var(--line); border-radius: 13px 0 0 13px;
+  }
+  .card .caret:hover { color: var(--k); background: color-mix(in srgb, var(--k) 6%, #fff); }
+  .card .caret svg { width: 14px; height: 14px; transition: transform .2s ease; }
+  .card.open > .caret svg { transform: rotate(90deg); }
+  .card .caret.placeholder { visibility: hidden; }
+  .card-main {
+    flex: 1; min-width: 0; border: 0; background: transparent; cursor: pointer;
+    font: inherit; color: inherit; padding: 12px 14px 12px 12px; display: block; text-align: left;
+  }
+  .kicker { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--k); }
+  .kicker i { width: 7px; height: 7px; border-radius: 50%; background: var(--k); display: inline-block; }
+  .card .name { display: block; margin-top: 3px; font-size: 16.5px; font-weight: 700; letter-spacing: -.01em; word-break: break-all; }
+  .card .hint { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .root-card { min-width: 320px; max-width: 520px; }
+  .root-card .name { font-size: 18px; }
+
+  .branch { display: flex; flex-direction: column; align-items: center; }
+  .branch.collapsed { display: none; }
+  .branch.opening > .row { animation: drop .22s ease both; }
+  @keyframes drop { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
+  .stem { width: 2px; height: 18px; background: linear-gradient(#d5d9e6, #c3c8da); border-radius: 2px; }
+  .row {
+    display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start;
+    gap: 14px; padding: 0 4px; position: relative;
+  }
+  .row.classes > .node { flex: 1 1 0; min-width: 236px; max-width: 330px; display: flex; flex-direction: column; align-items: center; }
+  .row.classes > .node > .card { width: 100%; }
+  .row.classes > .node.selected > .card { border-color: var(--k); box-shadow: 0 0 0 3px color-mix(in srgb, var(--k) 16%, transparent); }
+  .row.classes > .node > .branch { width: 100%; align-items: stretch; }
+  .row.classes > .node > .branch > .row { justify-content: flex-start; }
+
+  /* ---------- 成员小卡片（展开后的一排） ---------- */
+  .chip {
+    font: inherit; font-size: 12.5px; line-height: 1.2; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+    background: #fff; border: 1px solid var(--line); border-left: 3px solid var(--k);
+    border-radius: 9px; padding: 7px 10px 7px 9px; color: var(--ink);
+    transition: all .14s ease; max-width: 100%;
+  }
+  .chip code { font-family: "JetBrains Mono", Consolas, "Courier New", monospace; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip small { font-size: 10.5px; color: var(--k); font-weight: 700; flex: none; }
+  .chip:hover { border-color: color-mix(in srgb, var(--k) 46%, #fff); background: color-mix(in srgb, var(--k) 5%, #fff); transform: translateY(-1px); }
+  .chip.selected { background: color-mix(in srgb, var(--k) 11%, #fff); border-color: var(--k); box-shadow: 0 0 0 2px color-mix(in srgb, var(--k) 14%, transparent); }
+  .chip.overview { width: 100%; justify-content: flex-start; }
+
+  /* ---------- 右侧说明面板 ---------- */
+  .detail {
+    position: sticky; top: 18px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 18px; padding: 20px 20px 22px; box-shadow: 0 12px 34px -22px rgba(27,34,51,.28);
+    max-height: calc(100vh - 36px); overflow-y: auto;
+  }
+  .detail .crumb { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .detail .pill {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700;
+    color: var(--k, var(--accent)); background: color-mix(in srgb, var(--k, var(--accent)) 10%, #fff);
+    border: 1px solid color-mix(in srgb, var(--k, var(--accent)) 26%, #fff); border-radius: 999px; padding: 3px 10px;
+  }
+  .detail h2 { margin: 10px 0 0; font-size: 20px; line-height: 1.35; letter-spacing: -.01em; word-break: break-word; }
+  .detail h2 code { font-family: "JetBrains Mono", Consolas, "Courier New", monospace; font-size: 17px; }
+  .detail .sig {
+    display: block; margin-top: 10px; padding: 9px 11px; border-radius: 10px;
+    background: var(--code-bg); border: 1px solid var(--line);
+    font-family: "JetBrains Mono", Consolas, "Courier New", monospace; font-size: 12px; line-height: 1.65;
+    color: #3b3f5c; white-space: pre-wrap; word-break: break-word;
+  }
+  .detail .desc { margin: 14px 0 0; font-size: 13.8px; line-height: 1.8; color: #333a4e; }
+  .detail .sec { margin-top: 16px; }
+  .detail .sec h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; color: var(--muted); font-weight: 700; }
+  .detail ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .detail ul li { position: relative; padding-left: 16px; font-size: 13px; line-height: 1.7; color: #333a4e; }
+  .detail ul li::before { content: ""; position: absolute; left: 2px; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: var(--k, var(--accent)); opacity: .75; }
+  .detail .effect {
+    margin-top: 16px; border-radius: 12px; padding: 12px 14px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--k, var(--accent)) 9%, #fff), color-mix(in srgb, var(--k, var(--accent)) 3%, #fff));
+    border: 1px solid color-mix(in srgb, var(--k, var(--accent)) 22%, #fff);
+  }
+  .detail .effect span { font-size: 11.5px; font-weight: 700; color: var(--k, var(--accent)); letter-spacing: .05em; }
+  .detail .effect p { margin: 5px 0 0; font-size: 13.4px; line-height: 1.7; color: #2b3145; }
+
+  .footnote { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .footnote code { font-family: Consolas, monospace; background: #eef0f6; padding: 1px 5px; border-radius: 5px; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: 1fr; }
+    .detail { position: static; max-height: none; }
+    .hero h1 { font-size: 25px; }
+  }
+</style>
+</head>
+<body>
+  <header class="hero">
+    <span class="badge">实验四 · JAVA · 数据结构</span>
+    <h1>图书馆智能检索系统 · 架构总览</h1>
+    <p class="sub">
+      三个类分工明确：<b>Main</b> 管交互，<b>LibrarySystem</b> 管业务和数据，<b>Book</b> 管一本书的信息。
+      点卡片左边的小三角 <span class="tri">▶</span> 展开它下面的成员（一排小卡片），再点任意卡片或成员，右侧就会告诉你它具体用来做什么。
+    </p>
+    <div class="stats">
+      <div class="stat"><b>3</b><span>个类</span></div>
+      <div class="stat"><b>2</b><span>个 Map 数据仓库</span></div>
+      <div class="stat"><b>9</b><span>项系统功能</span></div>
+      <div class="stat"><b>3</b><span>种核心数据结构</span></div>
+      <div class="stat"><b>1</b><span>个运行实例</span></div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="tree-panel" aria-label="类架构树">
+      <div class="toolbar">
+        <span class="title">架构树 · 点击 ▶ 展开 / 收起</span>
+        <div class="actions">
+          <button class="btn" id="expandAll" type="button">全部展开</button>
+          <button class="btn" id="collapseAll" type="button">全部收起</button>
+        </div>
+      </div>
+      <div class="tree-scroll">
+        <div class="root-wrap" id="tree"></div>
+      </div>
+    </section>
+    <aside class="detail" id="detail" aria-live="polite"></aside>
+  </main>
+
+  <p class="footnote">
+    提示：本页面是离线文件，直接双击 <code>docs/architecture.html</code> 即可在浏览器中打开；也可以对照仓库首页 README 里的 Mermaid 架构图一起看。
+  </p>
+
+<script>
+(function () {
+  "use strict";
+
+  var KIND = {
+    project: { label: "项目总览", color: "#4f46e5" },
+    entry:   { label: "入口类",   color: "#0d9488" },
+    core:    { label: "核心类",   color: "#4f46e5" },
+    entity:  { label: "实体类",   color: "#d97706" },
+    field:   { label: "成员变量", color: "#0284c7" },
+    method:  { label: "方法",     color: "#7c3aed" },
+    ctor:    { label: "构造方法", color: "#9333ea" },
+    ds:      { label: "数据结构", color: "#db2777" }
+  };
+
+  // ---------------- 架构数据 ----------------
+  var DATA = {
+    id: "root", kind: "project", name: "实验四：图书馆智能检索系统", short: "图书馆智能检索系统",
+    hint: "Main 交互 → LibrarySystem 业务 → Book 实体",
+    tag: "package 实验四_图书馆智能检索系统;",
+    desc: "一个控制台版图书管理系统。Main 负责打印菜单、读取并校验用户输入；LibrarySystem 持有全部图书数据并提供 9 个业务方法；Book 封装单本图书的 5 个属性。三者协作完成录入、检索、借阅、排行、推荐等全部功能。",
+    points: [
+      "交互层 Main.java：菜单循环、输入校验、switch 分发 1~9 号功能",
+      "业务层 LibrarySystem.java：HashMap + TreeMap 存数据，9 个方法做业务",
+      "实体层 Book.java：5 个属性 + getter / setter / toString()",
+      "数据流向：用户输入 → Main → LibrarySystem → Book（以及三个数据结构）"
+    ],
+    effect: "运行后输入功能编号，就能完成图书录入、ISBN 查询、分类展示、借阅归还、热门排行、模糊搜索、图书推荐和列表查看。"
+  };
+
+  // ------- Main -------
+  var MAIN = {
+    id: "main", kind: "entry", name: "Main.java", short: "Main", hint: "主程序入口 · 菜单循环 · 分发功能",
+    tag: "public static void main(String[] args)",
+    desc: "程序入口。它创建唯一的 LibrarySystem 实例和 Scanner，打印 0~9 功能菜单，然后进入 while(true) 循环：读一行输入 → 解析为数字 → switch 分发到对应功能；输入 0 时关闭 Scanner 并结束程序。",
+    points: [
+      "实例：LibrarySystem system = new LibrarySystem(); 全程序只有这一个系统对象",
+      "输入校验：Integer.parseInt 失败会抛 NumberFormatException，catch 后提示「输入无效，请输入数字编号！」并 continue，程序不会崩溃",
+      "分发：1 录入 / 2 查询 / 3 分类 / 4 借阅 / 5 归还 / 6 排行 / 7 模糊搜索 / 8 推荐 / 9 列表 / 0 退出"
+    ],
+    effect: "给用户一个可以反复操作的交互式菜单，输入错误编号或非数字都有友好提示。",
+    children: [
+      { id: "main.main", kind: "method", name: "main(String[] args)",
+        sig: "public static void main(String[] args)",
+        desc: "JVM 启动时调用的唯一入口。先打印欢迎语和功能菜单，再循环读取功能编号，校验为数字后用 switch 调用 system 的对应方法；需要参数的功能（如 ISBN、书名、关键字）会先用 System.out.print 提示输入再读取。输入 0 时打印告别语、sc.close() 并 return。",
+        effect: "驱动整个交互式菜单，直到用户选择 0 退出。" },
+      { id: "main.scanner", kind: "field", name: "Scanner sc",
+        sig: "Scanner sc = new Scanner(System.in);",
+        desc: "读取控制台输入的扫描器。每次用 sc.nextLine().trim() 读一整行并去掉首尾空格，再交给 Integer.parseInt 解析或传给系统方法。",
+        effect: "让菜单能够反复接收键盘输入。" },
+      { id: "main.catch", kind: "method", name: "输入校验 try-catch",
+        sig: "try { choice = Integer.parseInt(input); } catch (NumberFormatException e) { ... continue; }",
+        desc: "把字符串转成整数；如果用户输入的不是数字（比如字母、直接回车），就捕获 NumberFormatException，打印提示后进入下一轮循环。",
+        effect: "输错不会让程序崩溃，交互更健壮。" }
+    ]
+  };
+
+  // ------- LibrarySystem -------
+  var LIB = {
+    id: "lib", kind: "core", name: "LibrarySystem.java", short: "LibrarySystem", hint: "业务核心 · 2 个数据仓库 · 9 个业务方法",
+    tag: "private Map<String, Book> books;  private Map<String, List<Book>> categories;",
+    desc: "图书管理核心类，也是整个系统的“大脑”。两个成员变量存放全部图书数据：books（HashMap）以 ISBN 为键快速定位图书，categories（TreeMap）按分类名自动排序分组。九个方法覆盖录入、查询、展示、借阅、归还、排行、模糊搜索、推荐和列表全部业务。",
+    points: [
+      "实例：整个程序运行期间只有一个 LibrarySystem 实例，在 Main.main 中创建",
+      "books 和 categories 引用的是同一批 Book 对象，借出状态 / 借阅次数改动两处同步可见",
+      "职责集中：新增业务功能只需在这里加方法，Main 里加一个 case 即可"
+    ],
+    effect: "把“数据存在哪”和“功能怎么做”集中管理，让 Main 只负责菜单交互，结构清晰、易扩展。",
+    children: [
+      { id: "lib.books", kind: "field", name: "books", tag: "HashMap",
+        sig: "private Map<String, Book> books = new HashMap<>();",
+        desc: "ISBN → 图书对象 的映射，是系统的主索引。addBook 时 put(book.getIsbn(), book)；search、borrow、back 都用 books.get(isbn) 直接定位。",
+        effect: "按 ISBN 查询、借阅、归还都平均 O(1)，不需要遍历。" },
+      { id: "lib.categories", kind: "field", name: "categories", tag: "TreeMap",
+        sig: "private Map<String, List<Book>> categories = new TreeMap<>();",
+        desc: "分类名 → 该分类下的图书列表。addBook 时 putIfAbsent 新建 ArrayList 再 add(book)；showCategory 直接按 keySet() 的顺序遍历输出。",
+        effect: "分类按名称字典序自动排好，分类展示时不需要额外排序。" },
+
+      { id: "lib.hashmap", kind: "ds", name: "HashMap", tag: "O(1)",
+        sig: "HashMap —— books 的底层实现",
+        desc: "哈希表，根据 key 的哈希值直接定位存储位置。系统用它存 ISBN → Book 的映射。",
+        effect: "录入、查询、借阅、归还平均 O(1)，数据量再大也是“一步到位”。" },
+      { id: "lib.treemap", kind: "ds", name: "TreeMap", tag: "有序",
+        sig: "TreeMap —— categories 的底层实现",
+        desc: "基于红黑树的有序 Map，按 key 的自然顺序（这里就是分类名的字典序）维护顺序。",
+        effect: "分类展示 showCategory() 直接遍历就是有序的，不用手动排序。" },
+      { id: "lib.pq", kind: "ds", name: "PriorityQueue", tag: "堆",
+        sig: "PriorityQueue<Book> hot = new PriorityQueue<>((a, b) -> b.getBorrowCount() - a.getBorrowCount());",
+        desc: "二叉堆实现的优先队列。构造时传入比较器「借阅次数降序」，它就变成一个大顶堆：每次 poll() 弹出的都是当前借阅次数最多的那本书。hotRank 和 recommend 都用它。",
+        effect: "取 Top10 / Top5 只需连续 poll 几次，不用对整个图书列表排序。" },
+
+      { id: "lib.addBook", kind: "method", name: "addBook(Book book)", tag: "录入",
+        sig: "public void addBook(Book book)",
+        desc: "把新书登记进系统：books.put(book.getIsbn(), book) 建立 ISBN 索引；再用 categories.putIfAbsent(book.getCategory(), new ArrayList<>()) 确保该分类存在，然后把书 add 进分类列表；最后打印「图书录入成功：书名」。",
+        effect: "新书同时进入 ISBN 索引和分类索引，之后所有功能都能找到它。" },
+      { id: "lib.search", kind: "method", name: "search(String isbn)", tag: "查询",
+        sig: "public void search(String isbn)",
+        desc: "按 ISBN 精确查询：Book book = books.get(isbn)。为 null 时输出「图书不存在」，否则输出 book（自动调用 Book.toString()）。",
+        effect: "输入 ISBN 立即查出书名、分类、在馆状态和借阅次数。" },
+      { id: "lib.showCategory", kind: "method", name: "showCategory()", tag: "分类",
+        sig: "public void showCategory()",
+        desc: "categories 为空时提示「暂无图书」；否则按 TreeMap 排好的分类顺序遍历每个分类，打印分类名，再逐本打印该分类下的图书。",
+        effect: "把馆藏按分类分组、分类名有序地展示出来。" },
+      { id: "lib.borrow", kind: "method", name: "borrow(String isbn)", tag: "借阅",
+        sig: "public void borrow(String isbn)",
+        desc: "先用 books.get(isbn) 查书：不存在提示「图书不存在」；isBorrowed() 为 true 提示「该书已借出」；否则 setBorrowed(true) 标记借出，并 addBorrowCount() 让借阅次数 +1，打印「借阅成功：书名」。",
+        effect: "借出状态与借阅次数同步更新，同时为热门排行积累数据。" },
+      { id: "lib.back", kind: "method", name: "back(String isbn)", tag: "归还",
+        sig: "public void back(String isbn)",
+        desc: "查到书后把 borrowed 设回 false 并打印「归还成功：书名」；查不到则提示「图书不存在」。注意借阅次数不清零，历史人气保留。",
+        effect: "书重新变为在馆，可以再次借阅，也会重新进入推荐候选。" },
+      { id: "lib.hotRank", kind: "method", name: "hotRank()", tag: "排行",
+        sig: "public void hotRank()",
+        desc: "books 为空提示「暂无图书」；否则新建按借阅次数降序的 PriorityQueue，addAll 放入全部图书，循环 poll() 输出前 10 名的书名和借阅次数。",
+        effect: "输出「热门图书排行榜」Top10（按借阅次数从高到低）。" },
+      { id: "lib.fuzzySearch", kind: "method", name: "fuzzySearch(String keyword)", tag: "搜索",
+        sig: "public void fuzzySearch(String keyword)",
+        desc: "遍历 books.values()，只要 book.getName().contains(keyword) 就输出这本书；全部未命中时提示「未找到相关图书」。",
+        effect: "按书名关键字模糊匹配，比如搜「Java」能找出所有书名含 Java 的书。" },
+      { id: "lib.recommend", kind: "method", name: "recommend()", tag: "推荐",
+        sig: "public void recommend()",
+        desc: "提高任务。只把「在馆（!isBorrowed()）」的图书放进按借阅次数降序的 PriorityQueue，再 poll 输出前 5 本及借阅次数；堆为空时提示「暂无可推荐的在馆图书」。",
+        effect: "推荐“在馆且热门”的图书，用户马上就能借到。" },
+      { id: "lib.showAll", kind: "method", name: "showAll()", tag: "列表",
+        sig: "public void showAll()",
+        desc: "books 为空提示「暂无图书」；否则遍历 books.values() 逐行打印每本书的 toString() 结果。",
+        effect: "一屏查看当前所有馆藏图书。" }
+    ]
+  };
+
+  // ------- Book -------
+  var BOOK = {
+    id: "book", kind: "entity", name: "Book.java", short: "Book", hint: "图书实体 · 5 个属性 · 封装一本书",
+    tag: "public class Book",
+    desc: "图书实体类，用来封装一本书的全部信息：5 个 private 属性（ISBN、书名、分类、是否借出、借阅次数），以及构造方法、getter / setter 和格式化输出方法 toString()。",
+    points: [
+      "实例：每录入一本书就 new Book(isbn, name, category)，构造时 borrowed = false、borrowCount = 0",
+      "同一个 Book 对象同时被 books 和 categories 引用，借出状态改一处两处都变",
+      "ISBN 是 books 的 key，category 是 categories 的 key，书名用于模糊搜索"
+    ],
+    effect: "一本书的信息和行为被封装成一个对象，借出状态与借阅次数跟着对象走。",
+    children: [
+      { id: "book.isbn", kind: "field", name: "isbn", tag: "String", sig: "private String isbn;",
+        desc: "图书的 ISBN 编号，在 books 中作为唯一 key，录入后可通过 getIsbn() 读取。", effect: "查询、借阅、归还的定位依据。" },
+      { id: "book.name", kind: "field", name: "name", tag: "String", sig: "private String name;",
+        desc: "书名。录入、排序输出、模糊搜索都用到它，通过 getName() 读取。", effect: "决定模糊搜索能否命中以及各列表里显示的名字。" },
+      { id: "book.category", kind: "field", name: "category", tag: "String", sig: "private String category;",
+        desc: "图书分类。录入时作为 categories（TreeMap）的 key 进行分组，通过 getCategory() 读取。", effect: "决定这本书在分类展示里归到哪一组。" },
+      { id: "book.borrowed", kind: "field", name: "borrowed", tag: "boolean", sig: "private boolean borrowed;  // 构造时默认 false",
+        desc: "是否已借出。false 表示在馆，true 表示已借出；借阅时 setBorrowed(true)，归还时 setBorrowed(false)。", effect: "控制能否借阅，也决定能否进入推荐列表。" },
+      { id: "book.borrowCount", kind: "field", name: "borrowCount", tag: "int", sig: "private int borrowCount;  // 构造时默认 0",
+        desc: "累计借阅次数。每次借阅成功调用 addBorrowCount() 让它 +1，归还时不清零。", effect: "热门排行与图书推荐的排序依据。" },
+
+      { id: "book.ctor", kind: "ctor", name: "Book(isbn, name, category)", tag: "构造",
+        sig: "public Book(String isbn, String name, String category)",
+        desc: "录入新书时调用：保存 isbn、name、category，并把 borrowed 初始化为 false、borrowCount 初始化为 0。",
+        effect: "创建一个新书对象，默认状态为“在馆、借阅 0 次”。" },
+      { id: "book.getIsbn", kind: "method", name: "getIsbn()", tag: "getter", sig: "public String getIsbn()",
+        desc: "返回 ISBN。LibrarySystem.addBook 用它作为 books 的 key。", effect: "对外只读地提供 ISBN。" },
+      { id: "book.getName", kind: "method", name: "getName()", tag: "getter", sig: "public String getName()",
+        desc: "返回书名，用于提示语（如「借阅成功：书名」）和 fuzzySearch 的 contains 匹配。", effect: "对外只读地提供书名。" },
+      { id: "book.getCategory", kind: "method", name: "getCategory()", tag: "getter", sig: "public String getCategory()",
+        desc: "返回分类名。LibrarySystem.addBook 用它作为 categories 的 key。", effect: "对外只读地提供分类。" },
+      { id: "book.isBorrowed", kind: "method", name: "isBorrowed()", tag: "getter", sig: "public boolean isBorrowed()",
+        desc: "返回当前是否已借出。borrow 用它判断能否借，recommend 用它筛选在馆图书。", effect: "让系统知道这本书现在能不能借。" },
+      { id: "book.setBorrowed", kind: "method", name: "setBorrowed(boolean)", tag: "setter", sig: "public void setBorrowed(boolean borrowed)",
+        desc: "修改借出状态：borrow 时传 true，back 时传 false。", effect: "借阅 / 归还时切换书的状态。" },
+      { id: "book.getBorrowCount", kind: "method", name: "getBorrowCount()", tag: "getter", sig: "public int getBorrowCount()",
+        desc: "返回借阅次数。热门排行的比较器、推荐的比较器、排行输出都调用它。", effect: "为排序和展示提供人气数据。" },
+      { id: "book.addBorrowCount", kind: "method", name: "addBorrowCount()", tag: "计数", sig: "public void addBorrowCount()",
+        desc: "借阅次数自增 1，仅在 borrow 成功时调用。", effect: "每借出一次，人气 +1。" },
+      { id: "book.toString", kind: "method", name: "toString()", tag: "输出", sig: "public String toString()",
+        desc: "重写 Object.toString()，返回「ISBN:… 书名:… 分类:… 状态:在馆/已借出 借阅次数:…」。",
+        effect: "System.out.println(book) 时自动打印成一行易读的图书信息。" }
+    ]
+  };
+
+  DATA.children = [MAIN, LIB, BOOK];
+
+  // ---------------- 索引 ----------------
+  var INDEX = {};      // id -> {node, parent}
+  var PARENT = {};     // id -> parent display name
+  var WITH_CHILDREN = [];
+
+  function indexNode(node, parentName) {
+    INDEX[node.id] = node;
+    if (parentName) PARENT[node.id] = parentName;
+    if (node.children && node.children.length) {
+      WITH_CHILDREN.push(node.id);
+      node.children.forEach(function (c) { indexNode(c, node.short || node.name); });
+    }
+  }
+  indexNode(DATA, null);
+
+  var state = { selected: "root", open: {} };
+  var treeEl = document.getElementById("tree");
+  var detailEl = document.getElementById("detail");
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  var caretSVG = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.5 L9.5 6 L3 10.5 Z" fill="currentColor"/></svg>';
+
+  // ---------------- 渲染树 ----------------
+  function renderTree() {
+    treeEl.innerHTML = "";
+
+    // 根节点
+    var rootCard = el("div", "card root-card");
+    rootCard.style.setProperty("--k", KIND.project.color);
+    if (state.selected === "root") rootCard.classList.add("selected");
+    if (state.open["root"]) rootCard.classList.add("open");
+
+    var rootCaret = el("button", "caret");
+    rootCaret.type = "button";
+    rootCaret.setAttribute("aria-expanded", state.open["root"] ? "true" : "false");
+    rootCaret.setAttribute("aria-label", "展开或收起项目总览");
+    rootCaret.innerHTML = caretSVG;
+    rootCaret.addEventListener("click", function (e) { e.stopPropagation(); toggle("root"); });
+
+    var rootMain = el("button", "card-main");
+    rootMain.type = "button";
+    var kicker = el("span", "kicker"); kicker.appendChild(el("i")); kicker.appendChild(document.createTextNode("项目总览"));
+    rootMain.appendChild(kicker);
+    rootMain.appendChild(el("span", "name", DATA.name));
+    rootMain.appendChild(el("span", "hint", DATA.hint));
+    rootMain.addEventListener("click", function () { select("root"); });
+
+    rootCard.appendChild(rootCaret);
+    rootCard.appendChild(rootMain);
+    treeEl.appendChild(rootCard);
+
+    // 根的一级分支：三个类一排
+    var branch = el("div", "branch" + (state.open["root"] ? "" : " collapsed"));
+    branch.appendChild(el("div", "stem"));
+    var row = el("div", "row classes");
+    DATA.children.forEach(function (cls) {
+      row.appendChild(renderClassNode(cls));
+    });
+    branch.appendChild(row);
+    treeEl.appendChild(branch);
+  }
+
+  function renderClassNode(cls) {
+    var wrap = el("div", "node");
+    wrap.style.setProperty("--k", KIND[cls.kind].color);
+    var isSel = state.selected === cls.id || isChildSelected(cls);
+    if (isSel) wrap.classList.add("selected");
+
+    var card = el("div", "card");
+    card.style.setProperty("--k", KIND[cls.kind].color);
+    if (state.selected === cls.id) card.classList.add("selected");
+    if (state.open[cls.id]) card.classList.add("open");
+
+    var caret = el("button", "caret");
+    caret.type = "button";
+    caret.setAttribute("aria-expanded", state.open[cls.id] ? "true" : "false");
+    caret.setAttribute("aria-label", "展开或收起 " + cls.name + " 的成员");
+    caret.innerHTML = caretSVG;
+    caret.addEventListener("click", function (e) { e.stopPropagation(); toggle(cls.id); });
+
+    var main = el("button", "card-main");
+    main.type = "button";
+    var kicker = el("span", "kicker");
+    kicker.appendChild(el("i"));
+    kicker.appendChild(document.createTextNode(KIND[cls.kind].label));
+    main.appendChild(kicker);
+    main.appendChild(el("span", "name", cls.name));
+    main.appendChild(el("span", "hint", cls.hint));
+    main.addEventListener("click", function () { select(cls.id); });
+
+    card.appendChild(caret);
+    card.appendChild(main);
+    wrap.appendChild(card);
+
+    // 成员分支
+    var innerBranch = el("div", "branch" + (state.open[cls.id] ? "" : " collapsed"));
+    innerBranch.appendChild(el("div", "stem"));
+    var chipRow = el("div", "row");
+    cls.children.forEach(function (m) {
+      var chip = el("button", "chip");
+      chip.type = "button";
+      chip.style.setProperty("--k", KIND[m.kind].color);
+      chip.title = KIND[m.kind].label + "：" + m.name;
+      if (state.selected === m.id) chip.classList.add("selected");
+      var code = el("code", null, m.name);
+      chip.appendChild(code);
+      if (m.tag) chip.appendChild(el("small", null, m.tag));
+      chip.addEventListener("click", function () { select(m.id); });
+      chipRow.appendChild(chip);
+    });
+    innerBranch.appendChild(chipRow);
+    wrap.appendChild(innerBranch);
+
+    return wrap;
+  }
+
+  function isChildSelected(cls) {
+    return cls.children.some(function (c) { return state.selected === c.id; });
+  }
+
+  // ---------------- 交互 ----------------
+  function toggle(id) {
+    state.open[id] = !state.open[id];
+    renderTree();
+  }
+  function select(id) {
+    state.selected = id;
+    // 若选中的是成员，自动展开所属类
+    var node = INDEX[id];
+    DATA.children.forEach(function (cls) {
+      if (cls.id === id) state.open[cls.id] = state.open[cls.id] !== false ? true : state.open[cls.id];
+      if (cls.children && cls.children.some(function (c) { return c.id === id; })) {
+        state.open[cls.id] = true;
+      }
+    });
+    renderTree();
+    renderDetail(node);
+    if (window.matchMedia("(max-width: 980px)").matches) {
+      detailEl.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  // ---------------- 右侧说明 ----------------
+  function renderDetail(node) {
+    var k = KIND[node.kind];
+    detailEl.innerHTML = "";
+    detailEl.style.setProperty("--k", k.color);
+
+    var crumb = el("div", "crumb");
+    crumb.appendChild(el("span", null, "架构总览"));
+    if (PARENT[node.id]) {
+      crumb.appendChild(el("span", null, "›"));
+      crumb.appendChild(el("span", null, PARENT[node.id]));
+    }
+    if (PARENT[node.id]) {
+      crumb.appendChild(el("span", null, "›"));
+      crumb.appendChild(el("span", null, node.name));
+    }
+    detailEl.appendChild(crumb);
+
+    var pill = el("span", "pill");
+    pill.style.setProperty("--k", k.color);
+    pill.appendChild(el("i", null, "●"));
+    pill.appendChild(document.createTextNode(k.label));
+    detailEl.appendChild(pill);
+
+    var h2 = el("h2");
+    h2.appendChild(el("code", null, node.name));
+    detailEl.appendChild(h2);
+
+    if (node.tag && node.tag !== node.name) detailEl.appendChild(el("code", "sig", node.tag));
+    if (node.sig) detailEl.appendChild(el("code", "sig", node.sig));
+
+    if (node.desc) detailEl.appendChild(el("p", "desc", node.desc));
+
+    if (node.points && node.points.length) {
+      var sec = el("div", "sec");
+      sec.appendChild(el("h3", null, "实现要点"));
+      var ul = el("ul");
+      node.points.forEach(function (p) { ul.appendChild(el("li", null, p)); });
+      sec.appendChild(ul);
+      detailEl.appendChild(sec);
+    }
+
+    if (node.effect) {
+      var eff = el("div", "effect");
+      eff.appendChild(el("span", null, "达成效果"));
+      eff.appendChild(el("p", null, node.effect));
+      detailEl.appendChild(eff);
+    }
+  }
+
+  // ---------------- 顶部按钮 ----------------
+  document.getElementById("expandAll").addEventListener("click", function () {
+    WITH_CHILDREN.forEach(function (id) { state.open[id] = true; });
+    renderTree();
+  });
+  document.getElementById("collapseAll").addEventListener("click", function () {
+    state.open = {};
+    renderTree();
+  });
+
+  // ---------------- 初始状态：根展开，选中总览 ----------------
+  state.open["root"] = true;
+  renderTree();
+  renderDetail(DATA);
+})();
+</script>
+</body>
+</html>
